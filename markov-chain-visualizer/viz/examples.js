@@ -1,4 +1,4 @@
-/* Sample chains for the viewer. Generic examples, not game content. */
+/* Sample chains for the viewer. Generic examples. */
 window.EXAMPLES = {
   "Population levels": {
     states: ["Extinct", "Low", "Medium", "High"],
@@ -27,7 +27,7 @@ window.EXAMPLES = {
       [1, 0, 0, 0, 0],
     ],
   },
-  // Three species, each its own Low/Medium/High chain (one turn = one season).
+  // Three species, each its own Low/Medium/High chain (one turn = one step).
   // Rows are listed Low, Medium, High. Links tilt a species' odds for one turn
   // (positive = more likely to move up a level). Starts unbalanced: too many foxes,
   // too few rabbits.

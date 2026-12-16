@@ -197,7 +197,7 @@
   </section>
   <details id="help"><summary>How to use</summary>
     <p>Drag the states around. Arrow thickness shows the transition probability. Transitions with probability 0 are not drawn.</p>
-    <p>Click a state to rename it, add a connection from it, or remove it. Right-click empty space to add a state there. Drag a box around states to select them and make them a system (a species); click a system's name to select it, rename it or remove it. Shift- or Ctrl-click adds a state to the selection, and dragging any selected state moves the whole selection. Esc or a click on empty canvas deselects. Click an arrow or its number to change its probability or remove it. Scroll the mouse wheel over the canvas to zoom; hold the wheel button and move to pan.</p>
+    <p>Click a state to rename it, add a connection from it, or remove it. Right-click empty space to add a state there. Drag a box around states to select them and make them a system; click a system's name to select it, rename it or remove it. Shift- or Ctrl-click adds a state to the selection, and dragging any selected state moves the whole selection. Esc or a click on empty canvas deselects. Click an arrow or its number to change its probability or remove it. Scroll the mouse wheel over the canvas to zoom; hold the wheel button and move to pan.</p>
     <p>Right-click a system's name to draw an effect arrow to another system. Right-click a tab in the list for New, Rename, Duplicate, Clear and Delete.</p>
     <p>Undo, redo, cut, copy, paste and delete work on the selected states: from the Edit menu in the desktop app, or Ctrl+Z, Ctrl+Y, Ctrl+X, Ctrl+C, Ctrl+V and Delete (Cmd on a Mac). Ctrl+A selects every state. Ctrl+P (File → Save As… in the desktop app) saves the chains as a PDF or an SVG drawing.</p>
   </details>
@@ -211,11 +211,11 @@
     <div class="buttons"><button id="step">Step ▶</button><button id="restart" title="Go back to turn 0 and the starting state">Back to start</button></div>
     <div id="odds"></div>
     <div id="effects-box">
-      <h3>Effects between species</h3>
+      <h3>Effects between systems</h3>
       <label class="toggle"><input type="checkbox" id="show-effects" checked> Show effect arrows on the diagram</label>
       <label class="toggle"><input type="checkbox" id="show-all-effects"> Include effects that don't apply this turn (faded)</label>
     </div>
-    <div id="links-box"><h3>Links</h3><p>How each species affects the others. Bold ones apply this turn and are drawn as dashed arrows.</p><ul id="links"></ul></div>
+    <div id="links-box"><h3>Links</h3><p>How each system affects the others. Bold ones apply this turn and are drawn as dashed arrows.</p><ul id="links"></ul></div>
     </div>
   </section>
   <p><code>matrix[i][j]</code> is the chance of going from state <i>i</i> to state <i>j</i>. Each row must add up to 1.</p>

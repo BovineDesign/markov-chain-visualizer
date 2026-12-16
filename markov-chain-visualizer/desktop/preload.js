@@ -1,7 +1,6 @@
 // Runs in the page before the viewer loads, with a sandboxed bridge to the app.
-// Exposes a tiny description of the environment and the Edit menu bridge. Later
-// this is where save files, settings and Steam calls get a safe, narrow API
-// (see "Desktop app plan" in DESKTOP_PLAN.md).
+// Exposes a tiny description of the environment, the Edit menu bridge and
+// PDF/SVG saving. Anything else the page needs from the app goes through here.
 const { contextBridge, ipcRenderer } = require("electron");
 
 const EDIT_COMMANDS = ["undo", "redo", "cut", "copy", "paste", "delete", "selectAll"];
