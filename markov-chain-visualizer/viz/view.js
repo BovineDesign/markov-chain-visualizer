@@ -305,7 +305,7 @@
       });
     }
 
-    /** Re-draw node positions and every edge. Called on every drag move; cheap for game-sized chains. */
+    /** Re-draw node positions and every edge. Called on every drag move; cheap for small and medium chains. */
     render() {
       const r = this.radius;
       const { states, matrix } = this.chain;
