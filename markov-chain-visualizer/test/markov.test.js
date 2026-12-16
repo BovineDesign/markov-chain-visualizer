@@ -497,7 +497,7 @@ test("simple example: two species, each Low or High, starting Rabbits Low and Fo
   assert.equal(SIMPLE.links.length, 4);
 });
 
-test("simple example: chance of being High next turn for every combination (the table in GAME_DESIGN.md)", () => {
+test("simple example: chance of being High next turn for every combination", () => {
   const { model } = M.parseModel(SIMPLE);
   const idx = (s) => SIMPLE.states.indexOf(s);
   const table = {
