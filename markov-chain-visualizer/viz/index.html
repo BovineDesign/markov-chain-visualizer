@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markov chain viewer</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; color: #222; background: #f4f2ec; display: flex; height: 100vh; }
+  main { flex: 1; display: flex; min-width: 0; position: relative; }
+  #empty-canvas { position: absolute; top: 45%; left: 0; right: 0; text-align: center; color: #888; font-size: 15px; pointer-events: none; }
+  #empty-canvas[hidden] { display: none; }
+  #toast { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; z-index: 6; pointer-events: none; max-width: 80%; text-align: center; }
+  #toast[hidden] { display: none; }
+  /* Tabs, shown like a file explorer: two folders, one row per tab. */
+  #help summary { cursor: pointer; font-size: 13px; font-weight: 600; color: #444; }
+  #help p { margin-top: 6px; }
+  #tabs-box { border: 1px solid #ddd; border-radius: 6px; background: #faf9f5; }
+  .tabs-head { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 4px 10px; border-bottom: 1px solid #e4e1d8; }
+  .tabs-head h2 { font-size: 14px; margin: 0; }
+  .tabs-head button { padding: 2px 8px; font-size: 13px; }
+  #tabs { list-style: none; margin: 0; padding: 4px 0; font-size: 13px; max-height: 260px; overflow: auto; }
+  #tabs .folder { padding: 3px 8px; font-weight: 600; color: #555; cursor: default; user-select: none; }
+  #tabs .folder::before { content: "▾ 📁 "; font-weight: 400; }
+  #tabs .tab { display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 28px; cursor: pointer; user-select: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; }
+  #tabs .tab::before { content: "📄"; }
+  #tabs .tab.example::before { content: "📘"; }
+  #tabs .tab:hover { background: #eef3f8; }
+  #tabs .tab:focus-visible { box-shadow: inset 0 0 0 2px #3c6eb4; }
+  #tabs .tab.current { background: #d7e4f4; font-weight: 700; }
+  #tabs .tab.menu-open { box-shadow: inset 0 0 0 1px #3c6eb4; }
+  #tabs .tab input { flex: 1; min-width: 0; font: inherit; padding: 1px 4px; }
+  #tabs .empty-note { padding: 3px 8px 3px 28px; color: #999; font-style: italic; }
+  .canvas-menu button:disabled { color: #aaa; cursor: default; background: none; }
+  button.danger { color: #b00020; }
+  button.danger.confirm { background: #b00020; color: #fff; font-weight: 700; }
+  #sim.empty .sim-controls { display: none; }
+  #sim-empty { font-size: 13px; color: #666; }
+  #sim-empty[hidden] { display: none; }
+  svg.markov-view { flex: 1; width: 100%; height: 100%; background: #fbfaf6; touch-action: none; user-select: none; }
+  .node { cursor: grab; }
+  .node.dragging { cursor: grabbing; }
+  .node circle { stroke: #fff; stroke-width: 3; }
+  .node:focus { outline: none; }
+  .node:focus circle, .node.dragging circle { stroke: #222; }
+  .node text { fill: #fff; font-weight: 600; font-size: 13px; pointer-events: none; }
+  .edge { cursor: pointer; }
+  .edge path { stroke-linecap: butt; opacity: 0.85; }
+  .edge:hover path:not(.hit) { opacity: 1; }
+  .markov-editor { position: absolute; z-index: 10; width: 200px; padding: 8px; background: #fff; border: 1px solid #bbb; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: 12px; }
+  .markov-editor label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .markov-editor input { width: 100%; font: inherit; font-size: 14px; padding: 4px 6px; }
+  .markov-editor .actions { margin-top: 6px; }
+  .markov-editor .actions[hidden] { display: none; }
+  .markov-editor .actions button { width: 100%; font-size: 12px; padding: 4px 6px; cursor: pointer; }
+  .markov-editor .actions button[hidden] { display: none; }
+  .markov-editor .remove-connection, .markov-editor .remove-state, .markov-editor .remove-system { color: #b00020; }
+  .markov-editor .remove-state.confirm, .markov-editor .remove-system.confirm { background: #b00020; color: #fff; font-weight: 700; }
+  .markov-editor .remove-state:disabled { color: #999; cursor: not-allowed; }
+  .markov-editor .remove-connection:disabled, .markov-editor .remove-system:disabled { color: #999; cursor: not-allowed; }
+  .markov-connect-banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); max-width: 80%; padding: 8px 12px; background: #222; color: #fff; border-radius: 6px; font-size: 13px; z-index: 5; pointer-events: none; }
+  .markov-connect-banner[hidden] { display: none; }
+  svg.connecting .node { cursor: crosshair; }
+  svg.connecting .node:hover circle { stroke: #222; stroke-width: 4; }
+  svg.connecting .node.connect-source circle { stroke: #222; stroke-dasharray: 4 3; }
+  .rubber { stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+  .markov-editor .hint { color: #666; margin-top: 4px; }
+  .markov-editor.error .hint { color: #b00020; }
+  .markov-editor.error input { border-color: #b00020; }
+  .edge-labels text { font-size: 12px; font-weight: 600; paint-order: stroke; stroke: #fbfaf6; stroke-width: 4px; cursor: pointer; }
+  #panel-resizer { flex: 0 0 6px; cursor: col-resize; background: transparent; border-left: 1px solid #ddd; touch-action: none; }
+  #panel-resizer:hover, #panel-resizer.dragging, #panel-resizer:focus-visible { background: #c9d6ea; outline: none; }
+  body.resizing-panel, body.resizing-panel * { cursor: col-resize !important; user-select: none; }
+  aside { width: 352px; flex-shrink: 0; box-sizing: border-box; padding: 16px; background: #fff; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+  aside > * { flex-shrink: 0; }
+  aside h1 { font-size: 16px; margin: 0; }
+  aside p { font-size: 13px; margin: 0; color: #555; }
+  textarea { width: 100%; height: 260px; font: 12px ui-monospace, monospace; }
+  select, button { font: inherit; padding: 6px 10px; }
+  #sim { border: 1px solid #ddd; border-radius: 6px; padding: 10px; background: #faf9f5; display: flex; flex-direction: column; gap: 8px; }
+  #sim h2 { font-size: 14px; margin: 0; display: flex; justify-content: space-between; }
+  #sim h3 { font-size: 13px; margin: 4px 0 0; }
+  #turn { font-weight: 600; color: #555; }
+  #step { font-weight: 700; }
+  .odds-group { font-size: 13px; }
+  .odds-group .now { font-weight: 700; }
+  .odds-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .odds-row span { background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: 1px 5px; font-variant-numeric: tabular-nums; }
+  .odds-reason { color: #666; font-size: 12px; }
+  #links { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
+  #links-box[hidden] { display: none; }
+  #links li.active { font-weight: 700; }
+  #effects-box[hidden] { display: none; }
+  .toggle { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+  .toggle input:disabled + * , .toggle.disabled { color: #999; }
+  #start-pickers { display: flex; flex-direction: column; gap: 4px; }
+  #start-pickers label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+  #start-pickers select { flex: 1; max-width: 190px; }
+  #sim p.small { font-size: 12px; color: #666; margin: 2px 0 0; }
+  .links .active { opacity: 0.7; } /* effect arrows are semi-transparent */
+  .system-effect .line { stroke: #555; stroke-dasharray: 7 5; fill: none; opacity: 0.45; }
+  .system-effect { cursor: pointer; }
+  .system-effect:hover .line { opacity: 0.85; }
+  .links .inactive { opacity: 0.3; }
+  .canvas-menu { position: fixed; z-index: 20; background: #fff; border: 1px solid #bbb; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.18); padding: 4px 0; min-width: 180px; font-size: 13px; }
+  .canvas-menu[hidden] { display: none; }
+  .canvas-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .canvas-menu button:hover, .canvas-menu button:focus { background: #eef3f8; outline: none; }
+  .markov-effects { width: 250px; }
+  .markov-effects .effect-rows { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+  .markov-effects .effect-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 400; margin: 0; }
+  .markov-effects .effect-row input { width: 80px; font-size: 13px; padding: 3px 5px; }
+  .markov-effects .effect-buttons { display: flex; gap: 6px; margin-top: 6px; }
+  .markov-effects .effect-buttons button { flex: 1; font-size: 12px; padding: 4px 6px; cursor: pointer; }
+  .rubber.effect { stroke: #555; opacity: 0.5; stroke-dasharray: 6 5; }
+  svg.connecting-effect .group-labels text { cursor: crosshair; }
+  svg.connecting-effect .group-labels text:hover { text-decoration: underline; }
+  .canvas-menu hr { border: 0; border-top: 1px solid #ddd; margin: 4px 0; }
+  .canvas-menu button.danger { color: #b00020; }
+  .canvas-menu button.danger.confirm { background: #b00020; color: #fff; font-weight: 700; }
+  .node.current circle { stroke: #111; stroke-width: 6; }
+  .node.current text { font-weight: 900; font-size: 15px; }
+  .links path { stroke: #555; stroke-width: 2; stroke-dasharray: 6 5; fill: none; }
+  .links text { font-size: 13px; font-weight: 700; paint-order: stroke; stroke: #fbfaf6; stroke-width: 4px; }
+  .links .up text { fill: #2e7d32; }
+  .links .down text { fill: #b00020; }
+  .links { pointer-events: none; }
+  .group-labels text { font-weight: 700; cursor: pointer; } /* size set per zoom level in view.js */
+  .world { fill: none; stroke: #c9c3b1; stroke-width: 2; stroke-dasharray: 10 6; vector-effect: non-scaling-stroke; pointer-events: none; }
+  svg.panning, svg.panning * { cursor: grabbing !important; }
+  #zoom-controls { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; align-items: center; background: rgba(255,255,255,.9); border: 1px solid #ddd; border-radius: 6px; padding: 3px; font-size: 13px; z-index: 4; }
+  #zoom-controls button { padding: 2px 8px; min-width: 28px; }
+  #zoom-level { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; color: #555; }
+  .group-labels text:hover { text-decoration: underline; }
+  .select-box { fill: rgba(60, 110, 180, 0.08); stroke: #3c6eb4; stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
+  .node.boxed circle, .node.selected circle { stroke: #3c6eb4; stroke-width: 5; stroke-dasharray: 5 3; }
+  .node.selected.current circle { stroke: #1d4f8f; stroke-width: 7; }
+  .group-labels text.selected { text-decoration: underline; text-decoration-thickness: 3px; }
+  .buttons { display: flex; gap: 8px; }
+  .add-state-row select { flex: 1; }
+  .buttons button { flex: 1; }
+  #errors { color: #b00020; font-size: 13px; white-space: pre-wrap; }
+  #pdf-dialog { border: 1px solid #ccc; border-radius: 8px; padding: 16px 18px; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.2); }
+  #pdf-dialog h2 { font-size: 15px; margin: 0 0 8px; }
+  #pdf-dialog p { margin: 0 0 10px; color: #555; font-size: 13px; max-width: 300px; }
+  #pdf-dialog label { display: block; margin: 4px 0; }
+  #pdf-dialog fieldset { border: 1px solid #ddd; border-radius: 6px; margin: 0 0 8px; padding: 4px 10px 6px; }
+  #pdf-dialog legend { font-size: 13px; color: #555; padding: 0 4px; }
+  #pdf-dialog .dim { color: #777; font-size: 12px; }
+  #pdf-dialog fieldset.inline label { display: inline-block; margin-right: 14px; }
+  #pdf-dialog fieldset .row + .row { border-top: 1px solid #eee; margin-top: 2px; padding-top: 2px; }
+  #pdf-dialog .buttons { margin-top: 12px; justify-content: flex-end; }
+  /* Printing / saving as PDF: only the chains, fitted inside a 1 inch margin (see savePdf). */
+  @media print {
+    @page { margin: 0; }
+    html, body { background: #fff !important; height: auto; display: block; }
+    body > :not(main), main > :not(#view) { display: none !important; }
+    main { display: block; }
+    svg#view { position: fixed; left: var(--pdf-m, 1in); top: var(--pdf-m, 1in); width: var(--pdf-w, 9in) !important; height: var(--pdf-h, 6.5in) !important; background: none; overflow: visible; }
+    svg#view .world, svg#view .rubber, svg#view .select-box { display: none; }
+  }
+</style>
+<style id="pdf-page">@media print { @page { size: 11in 8.5in; } }</style>
+</head>
+<body>
+<main><svg id="view" aria-label="Markov chain diagram"></svg><div id="zoom-controls" title="Mouse wheel zooms, hold the middle button (wheel button) to pan"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-level">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-reset">Reset view</button></div><div id="toast" role="status" aria-live="polite" hidden></div><div id="empty-canvas" hidden>This tab is empty. Right-click here or use + Add state to begin.</div></main>
+<div id="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the panel (drag; arrow keys; double-click resets)" tabindex="0" title="Drag to resize the panel. Double-click to reset."></div>
+<div class="canvas-menu" id="canvas-menu" role="menu" hidden></div>
+<dialog id="pdf-dialog" aria-labelledby="pdf-title"><form method="dialog">
+  <h2 id="pdf-title">Save As</h2>
+  <p>The chains are scaled to fit the page, with a margin at the narrowest side of about 1 inch on Letter (it grows or shrinks with the page).</p>
+  <fieldset id="pdf-format" class="inline"><legend>Format</legend>
+    <div class="row" role="radiogroup" aria-label="File type">
+      <label><input type="radio" name="export-format" value="pdf" checked> PDF</label>
+      <label><input type="radio" name="export-format" value="svg"> SVG <span class="dim">(editable drawing, e.g. Inkscape, Illustrator)</span></label>
+    </div>
+    <div class="row" role="radiogroup" aria-label="Orientation">
+      <label><input type="radio" name="orientation" value="landscape" checked> Landscape</label>
+      <label><input type="radio" name="orientation" value="portrait"> Portrait</label>
+    </div>
+  </fieldset>
+  <fieldset id="pdf-sizes"><legend>Page size</legend>
+    <label><input type="radio" name="pdf-size" value="letter" checked> US Letter <span class="dim">8.5 × 11 in</span></label>
+    <label><input type="radio" name="pdf-size" value="a5"> A5 <span class="dim">148 × 210 mm</span></label>
+    <label><input type="radio" name="pdf-size" value="a4"> A4 <span class="dim">210 × 297 mm</span></label>
+    <label><input type="radio" name="pdf-size" value="a3"> A3 <span class="dim">297 × 420 mm</span></label>
+    <label><input type="radio" name="pdf-size" value="wide"> 16:9 <span class="dim">7.5 × 13.33 in (widescreen slide size)</span></label>
+  </fieldset>
+  <div class="buttons"><button value="cancel" formnovalidate>Cancel</button><button value="save" id="pdf-save">Save…</button></div>
+</form></dialog>
+<div class="canvas-menu" id="tab-menu" role="menu" hidden></div>
+<aside>
+  <h1>Markov chain viewer</h1>
+  <section id="tabs-box" aria-label="Tabs">
+    <div class="tabs-head"><h2>Tabs</h2><button id="new-tab" title="Start a new, empty tab of your own">+ New tab</button></div>
+    <ul id="tabs" role="tree" title="Click to open. Right-click for more (new, rename, duplicate, clear, reset, delete). Double-click one of your tabs to rename it."></ul>
+  </section>
+  <details id="help"><summary>How to use</summary>
+    <p>Drag the states around. Arrow thickness shows the transition probability. Transitions with probability 0 are not drawn.</p>
+    <p>Click a state to rename it, add a connection from it, or remove it. Right-click empty space to add a state there. Drag a box around states to select them and make them a system (a species); click a system's name to select it, rename it or remove it. Shift- or Ctrl-click adds a state to the selection, and dragging any selected state moves the whole selection. Esc or a click on empty canvas deselects. Click an arrow or its number to change its probability or remove it. Scroll the mouse wheel over the canvas to zoom; hold the wheel button and move to pan.</p>
+    <p>Right-click a system's name to draw an effect arrow to another system. Right-click a tab in the list for New, Rename, Duplicate, Clear and Delete.</p>
+    <p>Undo, redo, cut, copy, paste and delete work on the selected states: from the Edit menu in the desktop app, or Ctrl+Z, Ctrl+Y, Ctrl+X, Ctrl+C, Ctrl+V and Delete (Cmd on a Mac). Ctrl+A selects every state. Ctrl+P (File → Save As… in the desktop app) saves the chains as a PDF or an SVG drawing.</p>
+  </details>
+  <div class="buttons add-state-row"><select id="add-group" aria-label="Group for the new state" hidden></select><button id="add-state">+ Add state</button></div>
+  <section id="sim" aria-label="Simulation">
+    <h2>Simulation <span id="turn"></span></h2>
+    <p id="sim-empty" hidden>Add a state to start simulating.</p>
+    <div class="sim-controls">
+    <p>Each step is one turn. Every highlighted state moves along one of its arrows, picked at random using the odds below.</p>
+    <div id="start-box"><h3>Starting state</h3><div id="start-pickers"></div><p class="small">Back to start goes here. Before the first step, changing it also moves the highlight.</p></div>
+    <div class="buttons"><button id="step">Step ▶</button><button id="restart" title="Go back to turn 0 and the starting state">Back to start</button></div>
+    <div id="odds"></div>
+    <div id="effects-box">
+      <h3>Effects between species</h3>
+      <label class="toggle"><input type="checkbox" id="show-effects" checked> Show effect arrows on the diagram</label>
+      <label class="toggle"><input type="checkbox" id="show-all-effects"> Include effects that don't apply this turn (faded)</label>
+    </div>
+    <div id="links-box"><h3>Links</h3><p>How each species affects the others. Bold ones apply this turn and are drawn as dashed arrows.</p><ul id="links"></ul></div>
+    </div>
+  </section>
+  <p><code>matrix[i][j]</code> is the chance of going from state <i>i</i> to state <i>j</i>. Each row must add up to 1.</p>
+  <textarea id="input" spellcheck="false" autocomplete="off"></textarea>
+  <div class="buttons"><button id="apply">Apply</button><button id="reset" title="Throw away your changes to this example and start it fresh">Reset example</button><button id="clear-tab" class="danger" title="Remove every state and arrow from this tab">Clear tab</button></div>
+  <p>Your changes and layout are saved in this browser automatically, separately for each tab.</p>
+  <div id="errors" role="alert"></div>
+</aside>
+<script src="markov.js"></script>
+<script src="view.js"></script>
+<script src="examples.js"></script>
+<script>
+  // Each example keeps its own edits and layout, so switching between them never loses work.
+  // Stored as { current: "<example>", examples: { "<example>": { chain, layout } } }.
+  const STORAGE_KEY = "markov-viewer-state-v2";
+  const OLD_STORAGE_KEY = "markov-viewer-state-v1";
+  const input = document.getElementById("input");
+  const errorsBox = document.getElementById("errors");
+  const tabsList = document.getElementById("tabs");
+  let currentTab = null; // name of the tab on screen
+  const view = new MarkovView(document.getElementById("view"), {
+    onChange: (chain) => {
+      input.value = formatChain(chain);
+      errorsBox.textContent = "";
+      noteChange(); // for undo
+      showSim(); // next-turn odds depend on the arrows and names
+      save();
+    },
+    onLayoutChange: () => {
+      noteChange();
+      save();
+    },
+    onViewChange: () => {
+      showZoom();
+      save();
+    },
+    onPlayChange: () => {
+      showSim();
+      save();
+    },
+  });
+
+  // ---- remembering your work (browser localStorage, per page) ----
+  function readStore() {
+    try {
+      const store = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (store && typeof store === "object" && store.examples) return store;
+      // Carry over work saved by the earlier single-slot version.
+      const old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY));
+      if (old && old.example in EXAMPLES) return { current: old.example, examples: { [old.example]: { chain: old.chain, layout: old.layout } } };
+    } catch (e) {
+      /* fall through */
+    }
+    return { current: null, examples: {}, custom: [] };
+  }
+  /** Names of your own tabs, in the order you made them. */
+  function customTabs(store = readStore()) {
+    return Array.isArray(store.custom) ? store.custom.filter((n) => typeof n === "string" && !(n in EXAMPLES)) : [];
+  }
+  const EMPTY = { states: [], matrix: [] };
+  const isBuiltIn = (name) => Object.prototype.hasOwnProperty.call(EXAMPLES, name);
+  /** What a tab holds before you change it: the built-in example, or nothing for your own tabs. */
+  const original = (name) => (isBuiltIn(name) ? EXAMPLES[name] : EMPTY);
+  /** Rebuild the tab list: the built-in examples, then your own tabs, like folders in a file explorer. */
+  function renderTabs(store = readStore()) {
+    tabsList.replaceChildren();
+    const folder = (label) => {
+      const li = document.createElement("li");
+      li.className = "folder";
+      li.setAttribute("role", "presentation");
+      li.textContent = label;
+      tabsList.appendChild(li);
+    };
+    const row = (name, builtIn) => {
+      const li = document.createElement("li");
+      li.className = "tab" + (builtIn ? " example" : "") + (name === currentTab ? " current" : "");
+      li.dataset.tab = name;
+      li.setAttribute("role", "treeitem");
+      li.setAttribute("aria-selected", String(name === currentTab));
+      li.tabIndex = name === currentTab ? 0 : -1;
+      li.title = name;
+      const label = document.createElement("span");
+      label.className = "tab-label";
+      label.textContent = name;
+      li.appendChild(label);
+      tabsList.appendChild(li);
+    };
+    folder("Examples");
+    for (const name of Object.keys(EXAMPLES)) row(name, true);
+    folder("Your tabs");
+    const mine = customTabs(store);
+    for (const name of mine) row(name, false);
+    if (!mine.length) {
+      const li = document.createElement("li");
+      li.className = "empty-note";
+      li.textContent = "None yet. Right-click here or use + New tab.";
+      tabsList.appendChild(li);
+    }
+  }
+  /** Every tab name, examples first, in list order. */
+  function allTabs(store = readStore()) {
+    return [...Object.keys(EXAMPLES), ...customTabs(store)];
+  }
+  function writeStore(store) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    } catch (e) {
+      /* storage can be unavailable (private mode, disabled); the viewer still works */
+    }
+  }
+  function save() {
+    const store = readStore();
+    store.current = currentTab;
+    store.examples[currentTab] = { chain: view.getChain(), layout: view.getLayout(), play: view.getPlay(), view: view.getViewport() };
+    writeStore(store);
+  }
+  /** Show an example: your saved version of it if there is one, otherwise the original. */
+  function showExample(name) {
+    flushHistory(); // a change still being noted belongs to the tab we're leaving
+    const store = readStore();
+    const saved = store.examples[name];
+    currentTab = name;
+    errorsBox.textContent = "";
+    view.forgetLayout(); // don't carry positions over from another example
+    view.setViewport(saved && saved.view, true); // each tab remembers its zoom and pan
+    showZoom();
+    if (saved && Markov.validateModel(saved.chain).length === 0) {
+      view.setChain(saved.chain, saved.layout, saved.play);
+      input.value = formatChain(saved.chain);
+    } else {
+      view.setChain(original(name));
+      input.value = formatChain(original(name));
+    }
+    showTabControls();
+    renderTabs(store);
+    showSim();
+    save();
+    startHistory();
+  }
+  function resetExample() {
+    if (!isBuiltIn(currentTab)) return;
+    const store = readStore();
+    flushHistory();
+    const before = history().last;
+    delete store.examples[currentTab];
+    writeStore(store);
+    showExample(currentTab);
+    // Reset can be undone: the edited version goes on the undo list.
+    const h = history();
+    if (before !== null && before !== h.last) {
+      h.undo.push(before);
+      h.redo = [];
+    }
+  }
+
+  // ---- your own tabs: new, rename, duplicate, delete; and clearing any tab ----
+  const clearBtn = document.getElementById("clear-tab");
+  const resetBtn = document.getElementById("reset");
+  function showTabControls() {
+    resetBtn.hidden = !isBuiltIn(currentTab); // your own tabs have no original to go back to; Clear does that
+    disarm(clearBtn);
+  }
+  /**
+   * Two-click confirm for buttons that throw work away: the first click arms the
+   * button (it turns red and says what will happen), the second does it.
+   * It disarms itself after a few seconds, on tab switch, or when you click elsewhere.
+   */
+  function armOrRun(btn, armedText, run) {
+    if (btn.classList.contains("confirm")) {
+      disarm(btn);
+      run();
+      return;
+    }
+    btn.dataset.label = btn.dataset.label || btn.textContent;
+    btn.textContent = armedText;
+    btn.classList.add("confirm");
+    clearTimeout(btn._timer);
+    btn._timer = setTimeout(() => disarm(btn), 4000);
+  }
+  function disarm(btn) {
+    clearTimeout(btn._timer);
+    if (btn.dataset.label) btn.textContent = btn.dataset.label;
+    btn.classList.remove("confirm");
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (e.target !== clearBtn) disarm(clearBtn);
+  }, true);
+
+  function uniqueTabName(store, base) {
+    const taken = new Set([...Object.keys(EXAMPLES), ...customTabs(store)]);
+    let n = 1;
+    while (taken.has(`${base} ${n}`)) n++;
+    return `${base} ${n}`;
+  }
+  function newTab() {
+    const store = readStore();
+    const name = uniqueTabName(store, "My tab");
+    store.custom = [...customTabs(store), name];
+    store.examples[name] = { chain: EMPTY };
+    writeStore(store);
+    showExample(name);
+    startRename(name); // type a name straight away, like a new file
+  }
+  /** A copy of any tab (its chain, layout and view) as a new tab of your own. */
+  function duplicateTab(name) {
+    const store = readStore();
+    let copy = `${name} copy`;
+    const taken = new Set(allTabs(store));
+    for (let k = 2; taken.has(copy); k++) copy = `${name} copy ${k}`;
+    const src = store.examples[name] && Markov.validateModel(store.examples[name].chain).length === 0 ? store.examples[name] : { chain: original(name) };
+    store.custom = [...customTabs(store), copy];
+    store.examples[copy] = JSON.parse(JSON.stringify(src));
+    writeStore(store);
+    showExample(copy);
+  }
+  /** Why `text` can't be the new name of tab `old` ("" if it can). */
+  function tabNameError(text, old, store) {
+    const name = text.trim();
+    if (!name) return "A tab needs a name.";
+    if (name === old) return "";
+    if (isBuiltIn(name)) return `"${name}" is one of the examples. Pick another name.`;
+    if (customTabs(store).includes(name)) return `You already have a tab called "${name}".`;
+    return "";
+  }
+  /** Rename one of your tabs. Returns an error message, or "". */
+  function renameTab(old, text) {
+    if (isBuiltIn(old)) return "Examples can't be renamed. Duplicate it to get a copy you can rename.";
+    const store = readStore();
+    const error = tabNameError(text, old, store);
+    if (error) return error;
+    const name = text.trim();
+    if (name === old) return "";
+    store.custom = customTabs(store).map((n) => (n === old ? name : n));
+    store.examples[name] = store.examples[old];
+    delete store.examples[old];
+    if (histories.has(old)) {
+      histories.set(name, histories.get(old)); // its undo history goes with it
+      histories.delete(old);
+    }
+    if (currentTab === old) {
+      currentTab = name;
+      store.current = name;
+    }
+    writeStore(store);
+    renderTabs(store);
+    return "";
+  }
+  /** Rename in place: the tab's row turns into a text box. Enter or click away saves, Esc cancels. */
+  function startRename(name) {
+    if (isBuiltIn(name)) return;
+    const li = tabsList.querySelector(`.tab[data-tab="${CSS.escape(name)}"]`);
+    if (!li) return;
+    const label = li.querySelector(".tab-label");
+    const box = document.createElement("input");
+    box.value = name;
+    box.setAttribute("aria-label", "Tab name");
+    box.spellcheck = false;
+    label.replaceWith(box);
+    box.focus();
+    box.select();
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      const error = keep ? renameTab(name, box.value) : "";
+      errorsBox.textContent = error;
+      renderTabs();
+    };
+    box.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // typing here never reaches canvas shortcuts
+      if (e.key === "Enter") finish(true);
+      if (e.key === "Escape") finish(false);
+    });
+    box.addEventListener("blur", () => finish(true));
+    box.addEventListener("pointerdown", (e) => e.stopPropagation());
+  }
+  function deleteTab(name) {
+    if (isBuiltIn(name)) return;
+    const store = readStore();
+    const mine = customTabs(store);
+    const at = mine.indexOf(name);
+    store.custom = mine.filter((n) => n !== name);
+    delete store.examples[name];
+    writeStore(store);
+    histories.delete(name); // a new tab with this name starts fresh
+    if (name === currentTab) {
+      // Go to the tab before it in your list, or the first example.
+      showExample(store.custom[Math.max(0, at - 1)] || Object.keys(EXAMPLES)[0]);
+    } else {
+      renderTabs(store);
+    }
+  }
+  /** Empty the current tab. On an example, Reset example brings the original back. */
+  function clearTab() {
+    errorsBox.textContent = "";
+    view.clear(); // its change callbacks refresh the panel and save
+  }
+
+  function apply(text) {
+    let chain;
+    try {
+      chain = JSON.parse(text);
+    } catch (e) {
+      errorsBox.textContent = "Not valid JSON: " + e.message;
+      return;
+    }
+    const errors = Markov.validateModel(chain);
+    errorsBox.textContent = errors.join("\n");
+    if (!errors.length) {
+      view.setChain(chain);
+      showSim();
+      save();
+      noteChange();
+    }
+  }
+
+  function formatChain(c) {
+    let text = '{\n  "states": ' + JSON.stringify(c.states) + ',\n  "matrix": [\n' +
+      c.matrix.map((row) => "    " + JSON.stringify(row)).join(",\n") + "\n  ]";
+    // Optional parts for chains split into groups (see markov.js): one item per line.
+    for (const key of ["groups", "links"]) {
+      if (c[key]) text += ',\n  "' + key + '": [\n' + c[key].map((x) => "    " + JSON.stringify(x)).join(",\n") + "\n  ]";
+    }
+    if (c.start) text += ',\n  "start": ' + JSON.stringify(c.start);
+    return text + "\n}";
+  }
+
+  // ---- simulation panel ----
+  const pct = (p) => Math.round(p * 100) + "%";
+  const signed = (x) => (x > 0 ? "+" : "−") + Math.abs(x);
+  // ---- effect display toggles (remembered for every example) ----
+  const SETTINGS_KEY = "markov-viewer-settings-v1";
+  const showEffectsBox = document.getElementById("show-effects");
+  const showAllBox = document.getElementById("show-all-effects");
+  function loadSettings() {
+    try {
+      const st = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+      if (typeof st.showEffects === "boolean") showEffectsBox.checked = st.showEffects;
+      if (typeof st.showAllEffects === "boolean") showAllBox.checked = st.showAllEffects;
+    } catch (e) {
+      /* defaults */
+    }
+    applyEffectDisplay();
+  }
+  function applyEffectDisplay() {
+    showAllBox.disabled = !showEffectsBox.checked; // only meaningful when arrows are shown
+    showAllBox.parentElement.classList.toggle("disabled", showAllBox.disabled);
+    view.setEffectDisplay(showEffectsBox.checked, showAllBox.checked);
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ showEffects: showEffectsBox.checked, showAllEffects: showAllBox.checked }));
+    } catch (e) {
+      /* fine */
+    }
+  }
+  showEffectsBox.addEventListener("change", applyEffectDisplay);
+  showAllBox.addEventListener("change", applyEffectDisplay);
+
+  // ---- starting state pickers: one per species, or one for a plain chain ----
+  function showStartPickers() {
+    const box = document.getElementById("start-pickers");
+    box.replaceChildren();
+    const chain = view.getChain();
+    // One picker per group, including the states outside every system (they move as one group).
+    const groups = view.model.groups.map((g) => ({ name: g.name, states: g.states.map((i) => chain.states[i]) }));
+    const starts = view.model.start.map((i) => chain.states[i]);
+    groups.forEach((g, gi) => {
+      const label = document.createElement("label");
+      const sel = document.createElement("select");
+      sel.dataset.group = g.name;
+      for (const st of g.states) sel.add(new Option(short(st, g.name), st));
+      sel.value = starts[gi];
+      sel.addEventListener("change", () => view.setStart(chain.states.indexOf(sel.value)));
+      label.append(g.name || (view.model.grouped ? "Not in a system" : "Start in"), sel);
+      box.appendChild(label);
+    });
+  }
+
+  // ---- zoom controls (the wheel and middle button work on the canvas itself) ----
+  function showZoom() {
+    document.getElementById("zoom-level").textContent = Math.round(view.getViewport().zoom * 100) + "%";
+  }
+  document.getElementById("zoom-in").addEventListener("click", () => view.zoomBy(1.25));
+  document.getElementById("zoom-out").addEventListener("click", () => view.zoomBy(1 / 1.25));
+  document.getElementById("zoom-reset").addEventListener("click", () => view.resetViewport());
+
+  // ---- right-click on empty canvas: add a state there ----
+  const menu = document.getElementById("canvas-menu");
+  function closeMenu() {
+    menu.hidden = true;
+  }
+  document.getElementById("view").addEventListener("contextmenu", (e) => {
+    // A system's name has its own menu (effect arrows, rename, select, remove).
+    const label = e.target.closest(".group-labels text[data-group]");
+    if (label) {
+      e.preventDefault();
+      openSystemMenu(Number(label.dataset.group), e.clientX, e.clientY);
+      return;
+    }
+    // Otherwise only empty canvas: states, arrows and their numbers keep the normal behaviour.
+    if (e.target.closest(".node, .edge, .edge-labels text")) return;
+    e.preventDefault();
+    const at = view.toSvgPoint(e);
+    const groups = view.getChain().groups;
+    menu.replaceChildren();
+    const items = groups ? [...groups.map((g) => ({ text: `Add ${g.name} state here`, group: g.name })), { text: "Add state here (no system)" }] : [{ text: "Add state here" }];
+    for (const it of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.textContent = it.text;
+      b.addEventListener("click", () => {
+        closeMenu();
+        const res = view.addStateTo(it.group, at);
+        if (res && res.error) errorsBox.textContent = res.error;
+      });
+      menu.appendChild(b);
+    }
+    // Clearing throws work away, so it asks twice: the first click only changes the
+    // item to "Click again..." and keeps the menu open.
+    if (view.getChain().states.length) {
+      menu.appendChild(document.createElement("hr"));
+      const c = document.createElement("button");
+      c.type = "button";
+      c.setAttribute("role", "menuitem");
+      c.className = "danger clear-item";
+      c.textContent = "Clear this tab";
+      c.addEventListener("click", () => {
+        if (!c.classList.contains("confirm")) {
+          c.classList.add("confirm");
+          c.textContent = isBuiltIn(currentTab) ? "Click again to clear (Reset example undoes it)" : "Click again to clear everything";
+          return;
+        }
+        closeMenu();
+        clearTab();
+      });
+      menu.appendChild(c);
+    }
+    menu.hidden = false;
+    // Open at the pointer, kept inside the window.
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    menu.style.left = Math.min(e.clientX, window.innerWidth - w - 4) + "px";
+    menu.style.top = Math.min(e.clientY, window.innerHeight - h - 4) + "px";
+    menu.querySelector("button").focus();
+  });
+  /** Menu for system gi (right-click on its name). */
+  function openSystemMenu(gi, x, y) {
+    const groups = view.model.groups;
+    const sys = groups[gi];
+    const named = groups.filter((g) => !g.implicit);
+    menu.replaceChildren();
+    const item = (text, run, opts = {}) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.textContent = text;
+      b.dataset.action = opts.action || "";
+      if (opts.danger) b.className = "danger";
+      if (opts.disabled) {
+        b.disabled = true;
+        b.title = opts.disabled;
+      }
+      b.addEventListener("click", () => {
+        if (opts.confirm && !b.classList.contains("confirm")) {
+          b.classList.add("confirm");
+          b.textContent = opts.confirm;
+          return;
+        }
+        closeMenu();
+        run();
+      });
+      menu.appendChild(b);
+    };
+    item("Draw effect arrow to another system", () => view.startEffectConnect(gi), {
+      action: "effect",
+      disabled: named.length < 2 && "There's no other system yet. Drag a box around some states to make one.",
+    });
+    // Effects this system already has, to change them without redrawing.
+    const targets = [...new Set(view.model.links.filter((l) => view.model.groupOf[l.ifState] === gi).map((l) => l.group))];
+    for (const t of targets) item(`Edit effect on ${groups[t].name}`, () => view.openEffectEditor(gi, t), { action: "edit-effect" });
+    item("Rename system", () => view.openSystemEditor(gi), { action: "rename" });
+    item("Select its states", () => view.setSelection(sys.states), { action: "select" });
+    menu.appendChild(document.createElement("hr"));
+    item("Remove system", () => view.removeSystemAt(gi), { action: "remove", danger: true, confirm: "Click again: remove the name (states stay)" });
+    menu.hidden = false;
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    menu.style.left = Math.min(x, window.innerWidth - w - 4) + "px";
+    menu.style.top = Math.min(y, window.innerHeight - h - 4) + "px";
+    menu.querySelector("button:not(:disabled)").focus();
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (!menu.hidden && !menu.contains(e.target)) closeMenu();
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMenu();
+  });
+  window.addEventListener("resize", closeMenu);
+  document.getElementById("view").addEventListener("wheel", closeMenu, { passive: true });
+  window.addEventListener("blur", closeMenu);
+
+  const addGroup = document.getElementById("add-group");
+  /** The group picker next to "+ Add state" only appears for chains with groups. */
+  function showAddGroup() {
+    const groups = view.getChain().groups;
+    const keep = addGroup.value;
+    addGroup.replaceChildren();
+    addGroup.hidden = !groups;
+    if (!groups) return;
+    for (const g of groups) addGroup.add(new Option("to " + g.name, g.name));
+    addGroup.add(new Option("not in a system", ""));
+    if (groups.some((g) => g.name === keep) || keep === "") addGroup.value = keep;
+  }
+  function showSim() {
+    const empty = view.getChain().states.length === 0;
+    document.getElementById("sim").classList.toggle("empty", empty);
+    document.getElementById("sim-empty").hidden = !empty;
+    document.getElementById("empty-canvas").hidden = !empty;
+    document.getElementById("step").disabled = empty;
+    document.getElementById("restart").disabled = empty;
+    showAddGroup();
+    showStartPickers();
+    document.getElementById("effects-box").hidden = !view.model.grouped;
+    const play = view.getPlay();
+    document.getElementById("turn").textContent = "Turn " + play.turn;
+    const odds = document.getElementById("odds");
+    odds.replaceChildren();
+    for (const g of view.getOdds()) {
+      const div = document.createElement("div");
+      div.className = "odds-group";
+      const head = document.createElement("div");
+      const title = g.group || (view.model.grouped ? "Not in a system" : "");
+      head.innerHTML = (title ? "<b></b> now " : "Now ") + '<span class="now"></span>. Next turn:';
+      if (title) head.querySelector("b").textContent = title;
+      head.querySelector(".now").textContent = short(g.now, g.group);
+      div.appendChild(head);
+      const row = document.createElement("div");
+      row.className = "odds-row";
+      g.states.forEach((s, k) => {
+        if (g.probs[k] <= 0) return;
+        const span = document.createElement("span");
+        span.textContent = short(s, g.group) + " " + pct(g.probs[k]);
+        row.appendChild(span);
+      });
+      div.appendChild(row);
+      if (g.reasons.length) {
+        const why = document.createElement("div");
+        why.className = "odds-reason";
+        why.textContent = g.reasons.map((r) => `${r.if} pushes ${g.group} ${r.shift > 0 ? "up" : "down"} (${signed(r.shift)})`).join("; ");
+        div.appendChild(why);
+      }
+      odds.appendChild(div);
+    }
+    const links = view.getLinks();
+    document.getElementById("links-box").hidden = links.length === 0;
+    const ul = document.getElementById("links");
+    ul.replaceChildren();
+    for (const l of links) {
+      const li = document.createElement("li");
+      li.textContent = `${l.if}: ${l.then} more likely to go ${l.shift > 0 ? "up" : "down"} (${signed(l.shift)})`;
+      if (view.getPlay().current.includes(l.if)) li.className = "active";
+      ul.appendChild(li);
+    }
+  }
+  /** "Rabbits Low" -> "Low" inside the Rabbits group. */
+  function short(name, group) {
+    return group && name.startsWith(group + " ") ? name.slice(group.length + 1) : name;
+  }
+
+  document.getElementById("new-tab").addEventListener("click", newTab);
+  clearBtn.addEventListener("click", () =>
+    armOrRun(clearBtn, isBuiltIn(currentTab) ? "Click again (Reset undoes)" : "Click again to clear", clearTab));
+
+  // ---- tab list: click opens, double-click renames, right-click shows the menu, arrows move ----
+  const tabMenu = document.getElementById("tab-menu");
+  const tabOf = (el) => el && el.closest(".tab[data-tab]");
+  tabsList.addEventListener("click", (e) => {
+    const li = tabOf(e.target);
+    if (li && !li.querySelector("input") && li.dataset.tab !== currentTab) showExample(li.dataset.tab);
+  });
+  tabsList.addEventListener("dblclick", (e) => {
+    const li = tabOf(e.target);
+    if (li && !isBuiltIn(li.dataset.tab)) startRename(li.dataset.tab);
+  });
+  tabsList.addEventListener("keydown", (e) => {
+    const li = tabOf(e.target);
+    if (!li) return;
+    const rows = [...tabsList.querySelectorAll(".tab")];
+    const k = rows.indexOf(li);
+    const go = (j) => {
+      const next = rows[Math.max(0, Math.min(rows.length - 1, j))];
+      showExample(next.dataset.tab);
+      tabsList.querySelector(".tab.current").focus();
+    };
+    if (e.key === "ArrowDown") { e.preventDefault(); go(k + 1); }
+    if (e.key === "ArrowUp") { e.preventDefault(); go(k - 1); }
+    if (e.key === "F2") { e.preventDefault(); startRename(li.dataset.tab); }
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const r = li.getBoundingClientRect();
+      openTabMenu(li.dataset.tab, r.left + 20, r.bottom);
+    }
+  });
+  tabsList.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const li = tabOf(e.target);
+    openTabMenu(li ? li.dataset.tab : null, e.clientX, e.clientY);
+  });
+  function closeTabMenu() {
+    tabMenu.hidden = true;
+    tabsList.querySelectorAll(".menu-open").forEach((x) => x.classList.remove("menu-open"));
+  }
+  /**
+   * The tab's right-click menu. Items that throw work away (Clear, Reset, Delete) ask
+   * twice: the first click changes the item to "Click again..." and keeps the menu open.
+   */
+  function openTabMenu(name, x, y) {
+    closeMenu();
+    closeTabMenu();
+    tabMenu.replaceChildren();
+    const item = (text, run, opts = {}) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.textContent = text;
+      b.dataset.action = opts.action || "";
+      if (opts.disabled) {
+        b.disabled = true;
+        b.title = opts.disabled;
+      }
+      if (opts.danger) b.className = "danger";
+      b.addEventListener("click", () => {
+        if (opts.confirm && !b.classList.contains("confirm")) {
+          b.classList.add("confirm");
+          b.textContent = opts.confirm;
+          return;
+        }
+        closeTabMenu();
+        run();
+      });
+      tabMenu.appendChild(b);
+    };
+    const line = () => tabMenu.appendChild(document.createElement("hr"));
+    item("New tab", newTab, { action: "new" });
+    if (name !== null) {
+      const builtIn = isBuiltIn(name);
+      tabsList.querySelector(`.tab[data-tab="${CSS.escape(name)}"]`)?.classList.add("menu-open");
+      if (name !== currentTab) item("Open", () => showExample(name), { action: "open" });
+      item("Rename", () => startRename(name), { action: "rename", disabled: builtIn && "Examples can't be renamed. Duplicate it to get a copy you can rename." });
+      item("Duplicate", () => duplicateTab(name), { action: "duplicate" });
+      line();
+      const open = () => name === currentTab || showExample(name);
+      item("Clear tab", () => { open(); clearTab(); }, { action: "clear", danger: true, confirm: builtIn ? "Click again to clear (Reset undoes it)" : "Click again to clear everything" });
+      if (builtIn) item("Reset example", () => { open(); resetExample(); }, { action: "reset", danger: true, confirm: "Click again to reset to the original" });
+      item("Delete tab", () => deleteTab(name), { action: "delete", danger: true, confirm: "Click again to delete it", disabled: builtIn && "The examples can't be deleted (Reset brings one back to the original)." });
+    }
+    tabMenu.hidden = false;
+    const w = tabMenu.offsetWidth, h = tabMenu.offsetHeight;
+    tabMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - w - 4)) + "px";
+    tabMenu.style.top = Math.max(4, Math.min(y, window.innerHeight - h - 4)) + "px";
+    tabMenu.querySelector("button:not(:disabled)").focus();
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (!tabMenu.hidden && !tabMenu.contains(e.target)) closeTabMenu();
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeTabMenu();
+  });
+  window.addEventListener("resize", closeTabMenu);
+  window.addEventListener("blur", closeTabMenu);
+  document.getElementById("apply").addEventListener("click", () => apply(input.value));
+  resetBtn.addEventListener("click", resetExample);
+  document.getElementById("step").addEventListener("click", () => view.step());
+  document.getElementById("restart").addEventListener("click", () => view.resetPlay());
+  document.getElementById("add-state").addEventListener("click", () => {
+    const res = view.addStateTo(addGroup.hidden ? undefined : addGroup.value);
+    if (res && res.error) errorsBox.textContent = res.error;
+  });
+  // ---- Edit: undo, redo, cut, copy, paste, delete, select all ----
+  // Each tab has its own undo history (kept while the page is open). A history entry is the
+  // chain plus where every state rests; the simulation's turn isn't part of it.
+  const HISTORY_MAX = 200;
+  const histories = new Map();
+  let noteTimer = null;
+  let restoring = false;
+  function history() {
+    if (!histories.has(currentTab)) histories.set(currentTab, { undo: [], redo: [], last: null });
+    return histories.get(currentTab);
+  }
+  const snapshot = () => JSON.stringify({ chain: view.getChain(), layout: view.getRestingLayout() });
+  /** Opening a tab: what's on screen now is the starting point for its undo history. */
+  function startHistory() {
+    const h = history();
+    const now = snapshot();
+    if (h.last !== now) h.last = now;
+  }
+  /** Something changed: record it once the current action has finished (one entry per action). */
+  function noteChange() {
+    if (restoring || currentTab === null) return;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(recordHistory, 0);
+  }
+  function flushHistory() {
+    if (noteTimer === null) return;
+    clearTimeout(noteTimer);
+    recordHistory();
+  }
+  function recordHistory() {
+    noteTimer = null;
+    const h = history();
+    const now = snapshot();
+    if (h.last === null) h.last = now;
+    if (now === h.last) return; // e.g. a click that moved nothing
+    h.undo.push(h.last);
+    if (h.undo.length > HISTORY_MAX) h.undo.shift();
+    h.redo = [];
+    h.last = now;
+  }
+  function restore(snap) {
+    const { chain, layout } = JSON.parse(snap);
+    restoring = true;
+    try {
+      view.setChain(chain, layout, view.getPlay());
+    } finally {
+      restoring = false;
+    }
+    input.value = formatChain(view.getChain());
+    errorsBox.textContent = "";
+    showSim();
+    save();
+  }
+  function undo() {
+    flushHistory();
+    const h = history();
+    if (!h.undo.length) return toast("Nothing to undo");
+    h.redo.push(h.last);
+    h.last = h.undo.pop();
+    restore(h.last);
+    toast("Undone");
+  }
+  function redo() {
+    flushHistory();
+    const h = history();
+    if (!h.redo.length) return toast("Nothing to redo");
+    h.undo.push(h.last);
+    h.last = h.redo.pop();
+    restore(h.last);
+    toast("Redone");
+  }
+
+  // The clipboard holds states (with their arrows, systems and effects), not text. It's kept
+  // in localStorage too, so you can paste into another tab, or after a reload.
+  const CLIP_KEY = "markov-viewer-clipboard-v1";
+  let clip = null;
+  function readClip() {
+    if (clip) return clip;
+    try {
+      clip = JSON.parse(localStorage.getItem(CLIP_KEY));
+    } catch (e) {
+      clip = null;
+    }
+    return clip;
+  }
+  function positionsByName() {
+    const out = {};
+    view.getChain().states.forEach((s, i) => (out[s] = { ...view.homes[i] }));
+    return out;
+  }
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  function needSelection() {
+    const names = view.getSelection();
+    if (!names.length) toast("Select states first: click one, Shift-click more, drag a box, or click a system's name");
+    return names;
+  }
+  function copy() {
+    const names = needSelection();
+    if (!names.length) return false;
+    clip = Markov.copyStates(view.getChain(), names, positionsByName());
+    try {
+      localStorage.setItem(CLIP_KEY, JSON.stringify(clip));
+    } catch (e) {
+      /* the in-page copy still works */
+    }
+    toast(`Copied ${plural(names.length, "state")}`);
+    return true;
+  }
+  function del(verb = "Deleted") {
+    const names = needSelection();
+    if (!names.length) return;
+    const res = Markov.deleteStates(view.getChain(), names);
+    if (res.error) return toast(res.error);
+    view.applyEdit(res.chain, {}, []);
+    const gone = res.removedSystems.length ? ` and ${plural(res.removedSystems.length, "system")} (${res.removedSystems.join(", ")})` : "";
+    toast(`${verb} ${plural(names.length, "state")}${gone}`);
+  }
+  function cut() {
+    if (copy()) del("Cut");
+  }
+  function paste() {
+    const c = readClip();
+    if (!c) return toast("Nothing to paste yet: copy some states first");
+    const res = Markov.pasteStates(view.getChain(), c);
+    if (res.error) return toast(res.error);
+    // Keep the copied arrangement, centred in the view; move it along until it's clear of other states.
+    const pts = c.states.map((s) => c.positions[s]).filter(Boolean);
+    const mid = pts.length ? { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length } : { x: 0, y: 0 };
+    const v = view.getViewport();
+    const centre = { x: v.x + view.width / v.zoom / 2, y: v.y + view.height / v.zoom / 2 };
+    const others = view.positions.map((p) => ({ ...p }));
+    const r = view.radius;
+    const placeAt = (dx, dy) => c.states.map((s, k) => {
+      const p = c.positions[s] || { x: mid.x + (k % 4) * 3 * r, y: mid.y + Math.floor(k / 4) * 3 * r };
+      return { x: p.x - mid.x + centre.x + dx, y: p.y - mid.y + centre.y + dy };
+    });
+    let spots = placeAt(0, 0);
+    for (let step = 1; step <= 40; step++) {
+      if (spots.every((p) => others.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= 2.6 * r))) break;
+      spots = placeAt(step * 1.5 * r, step * 0.75 * r);
+    }
+    const positions = {};
+    c.states.forEach((s, k) => (positions[res.names[s]] = spots[k]));
+    view.applyEdit(res.chain, positions, Object.values(res.names));
+    toast(`Pasted ${plural(c.states.length, "state")} (selected, so you can drag them)`);
+  }
+  function selectAll() {
+    view.selectNames(view.getChain().states);
+  }
+  const EDIT = { undo, redo, cut, copy, paste, delete: () => del(), selectAll };
+
+  // ---- Save as PDF ----
+  // The PDF is drawn by the browser engine itself (Electron's printToPDF in the desktop app,
+  // the print dialog's "Save as PDF" in a browser), so it's vector and looks exactly like the
+  // screen. For it, the viewBox is set to the drawing's bounds and the print style places the
+  // picture in the page minus the margin all round; it's scaled to fit, so the narrowest
+  // margin is exactly that (the other is wider).
+  // Page sizes in inches, portrait (short side first). A sizes are exact millimetres / 25.4.
+  // 16:9 isn't a paper size, so it uses the widescreen slide size (PowerPoint, Keynote, Google Slides).
+  const PAGE_SIZES = {
+    letter: { name: "US Letter", w: 8.5, h: 11 },
+    a5: { name: "A5", w: 148 / 25.4, h: 210 / 25.4 },
+    a4: { name: "A4", w: 210 / 25.4, h: 297 / 25.4 },
+    a3: { name: "A3", w: 297 / 25.4, h: 420 / 25.4 },
+    wide: { name: "16:9", w: 7.5, h: 40 / 3 },
+  };
+  // The margin is 1 inch on Letter and keeps the same proportion on other sizes: 1/8.5 of the
+  // page's short side (A5 0.69 in, A4 0.97 in, 16:9 0.88 in, A3 1.38 in).
+  const marginFor = (size) => size.w / 8.5;
+  /** Width, height and margin (inches) of a page size, turned for landscape. */
+  function pageLayout(key, landscape) {
+    const size = PAGE_SIZES[key] || PAGE_SIZES.letter;
+    const [w, h] = landscape ? [size.h, size.w] : [size.w, size.h];
+    return { key: PAGE_SIZES[key] ? key : "letter", name: size.name, w, h, margin: marginFor(size), landscape };
+  }
+  const PDF_PREFS_KEY = "markov-viewer-pdf-v1";
+  const pdfDialog = document.getElementById("pdf-dialog");
+  const pdfPageStyle = document.getElementById("pdf-page");
+  const orientationIs = (v) => (pdfDialog.querySelector(`input[name=orientation][value=${v}]`).checked = true);
+  const landscapeChosen = () => pdfDialog.querySelector("input[name=orientation]:checked").value === "landscape";
+  let pdfReady = false;
+  let pdfBusy = false;
+  function loadPdfPrefs() {
+    let prefs = {};
+    try {
+      prefs = JSON.parse(localStorage.getItem(PDF_PREFS_KEY)) || {};
+    } catch (e) {
+      /* defaults */
+    }
+    const size = PAGE_SIZES[prefs.size] ? prefs.size : "letter";
+    pdfDialog.querySelector(`input[name=export-format][value=${prefs.format === "svg" ? "svg" : "pdf"}]`).checked = true;
+    pdfDialog.querySelector(`input[name=pdf-size][value=${size}]`).checked = true;
+    orientationIs(prefs.landscape === false ? "portrait" : "landscape");
+  }
+  function savePdf() {
+    if (pdfBusy || pdfDialog.open) return;
+    if (!view.getChain().states.length) return toast("This tab is empty: nothing to save");
+    loadPdfPrefs(); // the last size and orientation you used
+    pdfDialog.returnValue = "";
+    pdfDialog.showModal();
+    document.getElementById("pdf-save").focus();
+  }
+  pdfDialog.addEventListener("close", () => {
+    if (pdfDialog.returnValue !== "save") return;
+    const size = pdfDialog.querySelector("input[name=pdf-size]:checked").value;
+    const landscape = landscapeChosen();
+    const format = pdfDialog.querySelector("input[name=export-format]:checked").value;
+    try {
+      localStorage.setItem(PDF_PREFS_KEY, JSON.stringify({ size, landscape, format }));
+    } catch (e) {
+      /* fine */
+    }
+    if (format === "svg") writeSvg(pageLayout(size, landscape));
+    else writePdf(pageLayout(size, landscape));
+  });
+  /** Lay the page out for printing. Returns false (and says why) if there's nothing to print. */
+  function preparePdf(layout) {
+    if (typeof layout === "boolean") layout = pageLayout("letter", layout);
+    if (!view.beginPrint()) {
+      toast("This tab is empty: nothing to save");
+      return false;
+    }
+    const { w, h, margin } = layout;
+    pdfPageStyle.textContent = `@media print { @page { size: ${w}in ${h}in; } }`;
+    const root = document.documentElement.style;
+    root.setProperty("--pdf-m", `${margin}in`);
+    root.setProperty("--pdf-w", `${w - 2 * margin}in`);
+    root.setProperty("--pdf-h", `${h - 2 * margin}in`);
+    pdfReady = true;
+    return true;
+  }
+  function finishPdf() {
+    pdfReady = false;
+    view.endPrint();
+  }
+  const fileName = (name) => (name || "Markov chains").replace(/[\\/:*?"<>|]+/g, "-").trim() || "Markov chains";
+  async function writePdf(layout) {
+    pdfBusy = true;
+    const name = fileName(currentTab);
+    try {
+      if (desktopApp && desktopApp.choosePdfPath) {
+        // Desktop: ask where first (so the canvas doesn't change behind the dialog), then render.
+        const path = await desktopApp.choosePdfPath(`${name}.pdf`);
+        if (!path) return;
+        if (!preparePdf(layout)) return;
+        try {
+          await desktopApp.writePdf({ path, width: layout.w, height: layout.h });
+          toast(`Saved ${path}`);
+        } catch (e) {
+          toast(`Couldn't save the PDF: ${e.message || e}`);
+        } finally {
+          finishPdf();
+        }
+      } else {
+        // Browser: its print dialog has "Save as PDF" as a destination; the title is the file name.
+        if (!preparePdf(layout)) return;
+        const title = document.title;
+        document.title = name;
+        try {
+          window.print();
+        } finally {
+          document.title = title;
+          finishPdf();
+        }
+      }
+    } finally {
+      pdfBusy = false;
+    }
+  }
+  /** The SVG file's text for the current tab, laid out like the PDF; null for an empty tab. */
+  function makeSvg(layout) {
+    if (typeof layout === "boolean") layout = pageLayout("letter", layout);
+    if (!view.beginPrint()) return null;
+    try {
+      return view.toSvgFile(layout);
+    } finally {
+      view.endPrint();
+    }
+  }
+  async function writeSvg(layout) {
+    pdfBusy = true;
+    const name = fileName(currentTab);
+    try {
+      const text = makeSvg(layout);
+      if (!text) return toast("This tab is empty: nothing to save");
+      if (desktopApp && desktopApp.choosePdfPath && desktopApp.writeSvg) {
+        const path = await desktopApp.choosePdfPath(`${name}.svg`, "svg");
+        if (!path) return;
+        try {
+          await desktopApp.writeSvg({ path, text });
+          toast(`Saved ${path}`);
+        } catch (e) {
+          toast(`Couldn't save the SVG: ${e.message || e}`);
+        }
+      } else {
+        // Browser: an ordinary download.
+        const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${name}.svg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        toast(`Downloaded ${name}.svg`);
+      }
+    } finally {
+      pdfBusy = false;
+    }
+  }
+  // Printing from the browser's own menu: lay it out the same way (last size and orientation used).
+  let autoPdf = false;
+  window.addEventListener("beforeprint", () => {
+    if (!pdfReady && view.getChain().states.length) {
+      loadPdfPrefs();
+      autoPdf = preparePdf(pageLayout(pdfDialog.querySelector("input[name=pdf-size]:checked").value, landscapeChosen()));
+    }
+  });
+  window.addEventListener("afterprint", () => {
+    if (autoPdf) finishPdf();
+    autoPdf = false;
+  });
+  // Ctrl+P (Cmd+P) opens the Save as PDF box, even while typing.
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "p") {
+      e.preventDefault();
+      savePdf();
+    }
+  });
+
+  /** Typing in a text box keeps the box's own undo, copy, paste, etc. */
+  function editingText(el) {
+    return el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  }
+  // (Not named "desktop": the desktop app already defines window.desktop, and a top-level
+  // const with that name would stop this whole script.)
+  const desktopApp = window.desktop && window.desktop.isDesktop ? window.desktop : null;
+  function runEdit(cmd) {
+    if (cmd === "savePdf") return savePdf(); // File > Save as PDF
+    if (!EDIT[cmd]) return;
+    if (editingText(document.activeElement)) {
+      // From the desktop menu while a text box has focus: do the normal text action there.
+      if (desktopApp && desktopApp.nativeEdit) desktopApp.nativeEdit(cmd);
+      return;
+    }
+    EDIT[cmd]();
+  }
+  // The desktop app's Edit menu (and its shortcuts, which the page handles below).
+  if (desktopApp && desktopApp.onEditCommand) desktopApp.onEditCommand(runEdit);
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || editingText(e.target)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    let cmd = null;
+    if (mod && !e.altKey) {
+      if (k === "z") cmd = e.shiftKey ? "redo" : "undo";
+      else if (k === "y") cmd = "redo";
+      else if (k === "x") cmd = "cut";
+      else if (k === "c") cmd = "copy";
+      else if (k === "v") cmd = "paste";
+      else if (k === "a") cmd = "selectAll";
+    } else if (!mod && !e.altKey && (e.key === "Delete" || e.key === "Backspace")) {
+      cmd = "delete";
+    }
+    if (!cmd) return;
+    // Ctrl+C with text highlighted on the page (and no states selected) copies that text as usual.
+    if ((cmd === "copy" || cmd === "cut") && !view.getSelection().length && String(window.getSelection()).trim()) return;
+    e.preventDefault();
+    EDIT[cmd]();
+  });
+
+  // Short messages at the bottom of the canvas ("Copied 3 states", "Nothing to undo").
+  const toastBox = document.getElementById("toast");
+  let toastTimer = null;
+  function toast(text) {
+    toastBox.textContent = text;
+    toastBox.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toastBox.hidden = true), 2200);
+  }
+
+  // ---- resizing the panel on the right ----
+  // Drag the thin bar between the canvas and the panel (or focus it and use the arrow keys;
+  // double-click puts it back). The width is saved, so it's the same after closing and reopening.
+  const LAYOUT_KEY = "markov-viewer-layout-v1";
+  const PANEL_DEFAULT = 352;
+  const PANEL_MIN = 260;
+  const aside = document.querySelector("aside");
+  const resizer = document.getElementById("panel-resizer");
+  /** Keep the panel between PANEL_MIN and leaving the canvas at least 360 px (or 60% of the window). */
+  const panelMax = () => Math.max(PANEL_MIN, Math.min(window.innerWidth - 360, Math.round(window.innerWidth * 0.6)));
+  const clampPanel = (w) => Math.round(Math.min(panelMax(), Math.max(PANEL_MIN, w)));
+  let panelWanted = PANEL_DEFAULT; // what you chose; a small window may show it narrower for now
+  function setPanelWidth(w, save) {
+    if (save) panelWanted = clampPanel(w);
+    aside.style.width = `${clampPanel(save ? panelWanted : w)}px`;
+    resizer.setAttribute("aria-valuenow", parseInt(aside.style.width, 10));
+    if (!save) return;
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ panelWidth: panelWanted }));
+    } catch (e) {
+      /* fine */
+    }
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY));
+    if (saved && Number.isFinite(saved.panelWidth)) panelWanted = saved.panelWidth;
+  } catch (e) {
+    /* default */
+  }
+  resizer.setAttribute("aria-valuemin", PANEL_MIN);
+  setPanelWidth(panelWanted, false);
+  window.addEventListener("resize", () => setPanelWidth(panelWanted, false));
+  resizer.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    view.finishEditor(); // an open edit box would be left pointing at the wrong place
+    resizer.setPointerCapture(e.pointerId);
+    resizer.classList.add("dragging");
+    document.body.classList.add("resizing-panel");
+    // Keep the grab point under the pointer: the panel's left edge is the resizer's right edge.
+    const grab = e.clientX - resizer.getBoundingClientRect().right;
+    const move = (ev) => setPanelWidth(window.innerWidth - ev.clientX + grab, false);
+    const up = (ev) => {
+      resizer.removeEventListener("pointermove", move);
+      resizer.removeEventListener("pointerup", up);
+      resizer.removeEventListener("pointercancel", up);
+      resizer.classList.remove("dragging");
+      document.body.classList.remove("resizing-panel");
+      setPanelWidth(parseInt(aside.style.width, 10), true);
+    };
+    resizer.addEventListener("pointermove", move);
+    resizer.addEventListener("pointerup", up);
+    resizer.addEventListener("pointercancel", up);
+  });
+  resizer.addEventListener("dblclick", () => setPanelWidth(PANEL_DEFAULT, true));
+  resizer.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 60 : 20;
+    if (e.key === "ArrowLeft") setPanelWidth(panelWanted + step, true);
+    else if (e.key === "ArrowRight") setPanelWidth(panelWanted - step, true);
+    else if (e.key === "Home") setPanelWidth(PANEL_DEFAULT, true);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  loadSettings();
+  const startStore = readStore();
+  const known = isBuiltIn(startStore.current) || customTabs(startStore).includes(startStore.current);
+  showExample(known ? startStore.current : Object.keys(EXAMPLES)[0]);
+</script>
+</body>
+</html>
