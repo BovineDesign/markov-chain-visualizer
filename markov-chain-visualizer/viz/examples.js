@@ -30,7 +30,7 @@ window.EXAMPLES = {
   // Three species, each its own Low/Medium/High chain (one turn = one season).
   // Rows are listed Low, Medium, High. Links tilt a species' odds for one turn
   // (positive = more likely to move up a level). Starts unbalanced: too many foxes,
-  // too few rabbits. See GAME_DESIGN.md, "Starting scenario: grass, rabbits, foxes".
+  // too few rabbits.
   "Grass, rabbits, foxes": {
     states: [
       "Grass Low", "Grass Medium", "Grass High",
@@ -70,7 +70,7 @@ window.EXAMPLES = {
   },
   // The simplest version: two species, each only Low or High. Each species'
   // state nudges the other's odds for the next turn (see the links), which makes
-  // the populations chase each other in a cycle. See GAME_DESIGN.md.
+  // the populations chase each other in a cycle.
   "Rabbits and foxes (simple)": {
     states: ["Rabbits Low", "Rabbits High", "Foxes Low", "Foxes High"],
     matrix: [
