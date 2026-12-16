@@ -1,9 +1,9 @@
 {
-  "name": "ecology-chain-game",
-  "productName": "Ecology Chain",
+  "name": "markov-chain-visualizer",
+  "productName": "Markov Chain Visualizer",
   "version": "0.1.0",
   "private": true,
-  "description": "Ecology Markov chain game prototype",
+  "description": "Build, edit, simulate and export Markov chain diagrams",
   "main": "desktop/main.js",
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -12,8 +12,8 @@
     "dist:dir": "electron-builder --dir"
   },
   "build": {
-    "appId": "com.bovinedesign.ecologychain",
-    "productName": "Ecology Chain",
+    "appId": "com.bovinedesign.markovchainvisualizer",
+    "productName": "Markov Chain Visualizer",
     "directories": {
       "output": "dist"
     },

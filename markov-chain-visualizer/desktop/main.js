@@ -1,4 +1,4 @@
-// Desktop shell: opens the game (for now, the Markov chain viewer in viz/)
+// Desktop shell: opens the Markov chain visualizer (viz/)
 // in its own native window. Kept separate from the viewer code on purpose:
 // nothing in viz/ knows it is running inside a desktop app.
 
@@ -10,11 +10,11 @@ const { pathToFileURL } = require("node:url");
 // Folders inside the app that the window may load. Everything else is refused.
 const ROOT = path.join(__dirname, "..");
 const SERVED_DIRS = ["viz"].map((d) => path.join(ROOT, d) + path.sep);
-const START_URL = "app://game/viz/index.html";
+const START_URL = "app://viewer/viz/index.html";
 
-// The page is served from app://game/ rather than file://, so it has a stable,
+// The page is served from app://viewer/ rather than file://, so it has a stable,
 // secure origin of its own (localStorage keeps working and stays private to
-// the game) and cannot read arbitrary files on the player's disk.
+// the app) and cannot read arbitrary files on the user's disk.
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
@@ -104,12 +104,12 @@ function buildMenu() {
 }
 
 // ---- Save as PDF ----
-// 1. The page asks where to save ("pdf-path"): a normal save dialog. Only a path the player
+// 1. The page asks where to save ("pdf-path"): a normal save dialog. Only a path the user
 //    picked here can be written, so the page can't write anywhere else on the disk.
 // 2. The page lays itself out for printing, then asks for the PDF ("pdf-write"): Chromium's
-//    own PDF output (vector, same fonts as on screen), at the page size the player chose, with
+//    own PDF output (vector, same fonts as on screen), at the page size the user chose, with
 //    no extra margins (the page puts its own margin around the drawing).
-const pdfPaths = new Map(); // webContents id -> the path the player just picked
+const pdfPaths = new Map(); // webContents id -> the path the user just picked
 
 ipcMain.handle("pdf-path", async (event, suggested, format) => {
   const ext = format === "svg" ? "svg" : "pdf";
@@ -145,7 +145,7 @@ ipcMain.handle("pdf-write", async (event, opts) => {
 });
 
 // Save as SVG: the page builds the file's text itself; this only writes it to the path the
-// player picked (same rule as the PDF).
+// user picked (same rule as the PDF).
 ipcMain.handle("svg-write", async (event, opts) => {
   const chosen = pdfPaths.get(event.sender.id);
   if (!opts || opts.path !== chosen || !/\.svg$/i.test(chosen)) throw new Error("Pick where to save first.");
@@ -167,7 +167,7 @@ function createWindow() {
     height: 800,
     minWidth: 800,
     minHeight: 500,
-    title: "Ecology Chain",
+    title: "Markov Chain Visualizer",
     backgroundColor: "#f4f2ec", // matches the viewer, so there is no white flash
     show: false,
     autoHideMenuBar: app.isPackaged,
@@ -185,20 +185,20 @@ function createWindow() {
     win.show();
   });
 
-  // Links that leave the app open in the player's browser instead.
+  // Links that leave the app open in the user's default browser instead.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith("app://game/")) event.preventDefault();
+    if (!url.startsWith("app://viewer/")) event.preventDefault();
   });
 
   win.loadURL(START_URL);
   return win;
 }
 
-// One copy of the game at a time: a second launch focuses the open window.
+// One copy of the app at a time: a second launch focuses the open window.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

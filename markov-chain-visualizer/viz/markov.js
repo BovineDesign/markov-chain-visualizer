@@ -221,7 +221,7 @@
     return out;
   }
 
-  /** Starting probability for a connection the player adds. */
+  /** Starting probability for a connection the user adds. */
   const NEW_CONNECTION_P = 0.1;
 
   /**
