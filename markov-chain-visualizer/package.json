@@ -1,0 +1,49 @@
+{
+  "name": "ecology-chain-game",
+  "productName": "Ecology Chain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ecology Markov chain game prototype",
+  "main": "desktop/main.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "electron .",
+    "dist:win": "electron-builder --win",
+    "dist:dir": "electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.bovinedesign.ecologychain",
+    "productName": "Ecology Chain",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop/**",
+      "viz/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ]
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}
